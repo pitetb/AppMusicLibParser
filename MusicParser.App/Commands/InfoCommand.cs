@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using MusicParser.Services;
+using MusicParser.App.Infrastructure;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -25,7 +26,7 @@ public class InfoCommand : Command<InfoCommand.Settings>
     }
 
     private static void AddPlaylistNode(IHasTreeNodes parent, MusicParser.Models.Playlist playlist, 
-        Dictionary<ulong, MusicParser.Models.Playlist> playlistsById, List<MusicParser.Models.Playlist> allPlaylists)
+        Dictionary<string, MusicParser.Models.Playlist> playlistsById, List<MusicParser.Models.Playlist> allPlaylists)
     {
         var icon = playlist.Type switch
         {
@@ -53,7 +54,7 @@ public class InfoCommand : Command<InfoCommand.Settings>
 
         // Ajouter les enfants
         var children = allPlaylists
-            .Where(p => p.ParentId == playlist.PlaylistId)
+            .Where(p => p.ParentPersistentId == playlist.PersistentId)
             .OrderBy(p => p.Name)
             .ToList();
 
@@ -69,7 +70,7 @@ public class InfoCommand : Command<InfoCommand.Settings>
         {
             // Déterminer le chemin du fichier
             var libraryPath = settings.FilePath 
-                ?? "libraries-music-samples/Monterey/SmallerLibrary.musicdb";
+                ?? LibraryPathResolver.GetDefaultLibraryPath();
 
             // Vérifier que le fichier existe
             if (!File.Exists(libraryPath))
@@ -96,7 +97,7 @@ public class InfoCommand : Command<InfoCommand.Settings>
             var smartPlaylists = library.Playlists.Count(p => p.Type == MusicParser.Models.PlaylistType.Smart || p.HasSmartCriteria);
             var manualPlaylists = library.Playlists.Count(p => p.Type == MusicParser.Models.PlaylistType.Manual);
             var folders = library.Playlists.Count(p => p.Type == MusicParser.Models.PlaylistType.Folder);
-            var rootPlaylists = library.Playlists.Count(p => p.ParentId == 0 || p.ParentId == 5); // Root ou sous Master
+            var rootPlaylists = library.Playlists.Count(p => string.IsNullOrEmpty(p.ParentPersistentId) || p.ParentPersistentId == "0000000000000005"); // Root ou sous Master
 
             // Afficher les informations du header
             AnsiConsole.WriteLine();
@@ -157,9 +158,11 @@ public class InfoCommand : Command<InfoCommand.Settings>
                 var tree = new Tree("🎵 [bold]Playlists[/]");
                 
                 // Construire l'arbre hiérarchique
-                var playlistsById = library.Playlists.ToDictionary(p => p.PlaylistId);
+                var playlistsById = library.Playlists
+                    .Where(p => !string.IsNullOrWhiteSpace(p.PersistentId))
+                    .ToDictionary(p => p.PersistentId!);
                 var rootItems = library.Playlists
-                    .Where(p => p.ParentId == 0 || p.ParentId == 5 || !playlistsById.ContainsKey(p.ParentId))
+                    .Where(p => string.IsNullOrEmpty(p.ParentPersistentId) || p.ParentPersistentId == "0000000000000005" || !playlistsById.ContainsKey(p.ParentPersistentId!))
                     .OrderBy(p => p.Name)
                     .ToList();
 

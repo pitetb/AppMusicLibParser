@@ -4,6 +4,37 @@
 
 Le fichier `Library.musicdb` est le format de base de données binaire utilisé par Apple Music sur macOS pour stocker la bibliothèque musicale complète. Ce format contient toutes les métadonnées des pistes, albums, artistes et playlists.
 
+## ⚠️ IMPORTANT : Évolution du format - Wrapper hsma (2023+)
+
+**Depuis macOS 13.0+/Apple Music 1.7+ (2023-2024)**, le format décompressé commence maintenant par un **wrapper de versioning hsma** au lieu de débuter directement par des sections. Cela a été introduit pour permettre l'évolution du format tout en maintenant la rétrocompatibilité.
+
+### Chronologie du format
+
+| Période | Format | Notes |
+|---------|--------|-------|
+| Avant 2023 | Sections directes (basées sur hfma) | Format iTunes/Music original |
+| **2023-2024+** | **Wrapper hsma v0.3** | Format actuel - toutes les versions récentes de macOS |
+
+### Format actuel (2024-Présent)
+
+```
+[Enveloppe extérieure : en-tête hfma - 160 octets, non chiffré]
+  ↓
+[Payload : chiffré + compressé zlib]
+  ├─ Wrapper hsma v0.3 (couche de versioning)
+  │   ├─ Données d'en-tête interne (hfma brut)
+  │   └─ Buffer de sections associées
+  └─ Les vraies sections commencent ici :
+     ├─ plma (master playlist)
+     ├─ lama (liste d'albums)
+     ├─ iama (éléments d'albums)
+     ├─ lAma (liste d'artistes)
+     ├─ iAma (éléments d'artistes)
+     ├─ ltma (master de pistes)
+     ├─ itma (éléments de pistes)
+     └─ boma (métadonnées)
+```
+
 ## Caractéristiques principales
 
 - **Chiffrement** : AES-128 ECB
@@ -11,24 +42,29 @@ Le fichier `Library.musicdb` est le format de base de données binaire utilisé 
 - **Compression** : zlib (deflate) après déchiffrement
 - **Endianness** : Little-endian
 - **Taille du bloc chiffré** : 102 400 octets (100 KiB)
+- **Version du format** : hsma v0.3 (actuelle)
 
 ## Structure générale
 
 ```
 [Données chiffrées AES-128 ECB] → [Déchiffrement] → [Données compressées zlib] → [Décompression] → [Données binaires]
+                                                                                       ↓
+                                                                              Wrapper hsma + sections
 ```
 
 ### Processus de lecture
 
 1. **Déchiffrement AES-128 ECB**
-   - Lire les 102 400 premiers octets du fichier
+   - Lire les 102 400 premiers octets du fichier à partir de l'offset (Envelope Length)
    - Déchiffrer avec la clé `BHUILuilfghuila3`
+   - Combiner avec les données non chiffrées restantes
    
 2. **Décompression zlib**
    - Les données déchiffrées sont compressées avec zlib
    - Décompresser pour obtenir les données binaires brutes
 
 3. **Parsing des sections**
+   - **NOUVEAU (2023+)** : Ignorer le wrapper hsma s'il est présent (signature : `hsma`)
    - Les données décompressées contiennent une série de sections identifiées par des signatures de 4 octets
 
 ## Format des sections
@@ -43,7 +79,8 @@ Chaque section suit cette structure :
 
 | Signature | Type | Description |
 |-----------|------|-------------|
-| `hfma` | Header | En-tête de la bibliothèque (version, ID persistant) |
+| `hsma` | Wrapper | **NOUVEAU (2023+)** - Wrapper de versioning du format (voir ci-dessous) |
+| `hfma` | Header | En-tête de la bibliothèque (version, ID persistant) - apparaît comme données internes avec hsma |
 | `plma` | Playlist Master | Section contenant des playlists |
 | `lama` | Album List | Liste d'albums |
 | `iama` | Album Item | Élément album individuel |
@@ -237,19 +274,24 @@ Valeurs connues pour identifier les playlists système :
 --------------|------------|----------------
 0x00C8 | String UTF-16 | Nom de la playlist
 0x00C9 | Data | Critères de playlist intelligente (présence = Smart)
-0x00CE | Track Entry | Entrée de piste avec sous-section ipfa
+0x00CE | Track Entry | Entrée de piste historique avec sous-section ipfa
+0x00DA | Track Entry (compact) | Entrée compacte moderne observée sur bibliothèques récentes
 
-### Section boma Track Entry (sous-type 0x00CE)
+### Section boma Track Entry (sous-types 0x00CE / 0x00DA)
 
 Structure pour chaque piste dans une playlist :
 
 **Offset relatif** | **Type** | **Description**
 -------------------|----------|----------------
-0 | char[4] | Sous-type 0x00CE
+0 | char[4] | Sous-type (0x00CE ou 0x00DA)
 4 | UInt32 | Taille
 20 | char[4] | Signature "ipfa"
 24 | UInt32 | Taille ipfa
 40 | UInt64 | Track Persistent ID
+
+### Note empirique pour les payloads 0x00DA modernes
+
+Sur les bibliothèques Apple Music récentes, le parser observe l'ID piste à **`bomaStart + 36`** (offset absolu), avec fallback à `+32` pour compatibilité. Les premiers octets contiennent souvent des zéros avant le motif `IPfa`, donc une hypothèse stricte sur la signature à un offset fixe est fragile.
 
 ## Section Album Item (`iama`)
 
@@ -373,8 +415,8 @@ Library.musicdb (chiffré)
 Données compressées
   ↓ [Décompression zlib]
 Données binaires
-  ├─ hfma (Header)
-  │   └─ Library ID: 98FC3FC19705B3BD
+  ├─ hsma (wrapper, v0.3)
+  │   └─ données hfma internes
   │
   ├─ ltma (Track List)
   │   ├─ itma (Track 1)
@@ -403,7 +445,7 @@ Données binaires
           ├─ TrackCount: 29
           └─ boma sections
               ├─ 0x00C8 "Groovy" (nom)
-              └─ 0x00CE (Track Entry) × 29
+              └─ 0x00DA/0x00CE (Track Entry) × 29
                   └─ ipfa → Track IDs
 ```
 

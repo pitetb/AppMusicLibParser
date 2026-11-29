@@ -13,7 +13,7 @@ DotEnv.Load(options: new DotEnvOptions(envFilePaths: new[] { ".env" }));
 
 // Configuration de Serilog
 Log.Logger = new LoggerConfiguration()
-    .MinimumLevel.Information()
+    .MinimumLevel.Debug()
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
     .MinimumLevel.Override("Spectre", LogEventLevel.Warning)
     .WriteTo.Console()
@@ -87,9 +87,33 @@ try
             .WithDescription("Recherche une piste par titre")
             .WithExample(new[] { "search", "libraries-music-samples/Library.musicdb", "Bohemian" });
 
-        // Autres commandes à venir...
-        // config.AddCommand<ExportCommand>("export");
-        // config.AddCommand<SearchCommand>("search");
+        config.AddCommand<QueryTrackCommand>("query-track")
+            .WithDescription("Recherche des pistes par persistent ID ou texte (titre/artiste/album)")
+            .WithExample(new[] { "query-track", "A8DC6C5A3576BA6C" })
+            .WithExample(new[] { "query-track", "rush" })
+            .WithExample(new[] { "query-track", "rush", "--file", "libraries-music-samples/Monterey/SmallerLibrary.musicdb", "--json" });
+
+        config.AddCommand<QueryPlaylistCommand>("query-playlist")
+            .WithDescription("Liste les playlists ou affiche le détail d'une playlist")
+            .WithExample(new[] { "query-playlist" })
+            .WithExample(new[] { "query-playlist", "Rush: Studio" })
+            .WithExample(new[] { "query-playlist", "--file", "libraries-music-samples/Monterey/SmallerLibrary.musicdb", "--json" });
+
+        // Commandes export
+        config.AddCommand<ExportSqliteCommand>("export-sqlite")
+            .WithDescription("Exporte la bibliothèque vers SQLite")
+            .WithExample(new[] { "export-sqlite" })
+            .WithExample(new[] { "export-sqlite", "/path/to/Library.musicdb", "/path/to/output.db" });
+
+        config.AddCommand<ExportJsonCommand>("export-json")
+            .WithDescription("Exporte la bibliothèque vers JSON")
+            .WithExample(new[] { "export-json" })
+            .WithExample(new[] { "export-json", "/path/to/Library.musicdb", "/path/to/output.json" });
+
+        config.AddCommand<ExportJsonCompactCommand>("export-json-compact")
+            .WithDescription("Exporte la bibliothèque vers JSON (format compact)")
+            .WithExample(new[] { "export-json-compact" })
+            .WithExample(new[] { "export-json-compact", "/path/to/Library.musicdb", "/path/to/output.json" });
     });
 
     return await app.RunAsync(args);

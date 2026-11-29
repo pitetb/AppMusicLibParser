@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using MusicParser.App.Infrastructure;
 using MusicParser.Services;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -29,7 +30,7 @@ public class SearchCommand : Command<SearchCommand.Settings>
     {
         try
         {
-            var libraryPath = settings.LibraryPath ?? "libraries-music-samples/Library.musicdb";
+            var libraryPath = settings.LibraryPath ?? LibraryPathResolver.GetDefaultLibraryPath();
 
             if (!File.Exists(libraryPath))
             {
@@ -66,26 +67,26 @@ public class SearchCommand : Command<SearchCommand.Settings>
                 table.AddRow("Artiste", track.Artist ?? "[dim]N/A[/]");
                 table.AddRow("Album", track.Album ?? "[dim]N/A[/]");
                 
-                if (track.LikeStatus.HasValue)
+                if (track.LikeStatus > 0)
                 {
-                    var statusText = track.LikeStatus.Value switch
+                    var statusText = ((Models.LikeStatus)track.LikeStatus) switch
                     {
                         Models.LikeStatus.Neutral => "⚪ Neutre",
                         Models.LikeStatus.Liked => "[green]❤️  J'aime[/]",
                         Models.LikeStatus.Disliked => "[orange1]💔 Je n'aime plus[/]",
                         Models.LikeStatus.DislikedExplicit => "[red]👎 J'aime pas (explicite)[/]",
-                        _ => track.LikeStatus.Value.ToString()
+                        _ => track.LikeStatus.ToString()
                     };
-                    table.AddRow("LikeStatus", $"{statusText} ([dim]{(int)track.LikeStatus.Value}[/])");
+                    table.AddRow("LikeStatus", $"{statusText} ([dim]{(int)track.LikeStatus}[/])");
                 }
                 else
                 {
                     table.AddRow("LikeStatus", "[dim]N/A[/]");
                 }
 
-                if (track.Rating.HasValue)
+                if (track.Rating > 0)
                 {
-                    var stars = track.Rating.Value / 20; // Rating sur 100 -> étoiles sur 5
+                    var stars = track.Rating / 20; // Rating sur 100 -> étoiles sur 5
                     var starDisplay = new string('⭐', stars);
                     var color = stars switch
                     {
@@ -97,10 +98,10 @@ public class SearchCommand : Command<SearchCommand.Settings>
                     };
                     table.AddRow("Rating", $"[{color}]{starDisplay}[/] ([dim]{track.Rating}/100[/])");
                 }
-                if (track.PlayCount.HasValue)
+                if (track.PlayCount > 0)
                     table.AddRow("Play Count", $"{track.PlayCount:N0}");
-                if (track.Duration.HasValue)
-                    table.AddRow("Duration", TimeSpan.FromMilliseconds(track.Duration.Value).ToString(@"mm\:ss"));
+                if (track.Duration > 0)
+                    table.AddRow("Duration", TimeSpan.FromMilliseconds(track.Duration).ToString(@"mm\:ss"));
 
                 AnsiConsole.Write(table);
                 AnsiConsole.WriteLine();

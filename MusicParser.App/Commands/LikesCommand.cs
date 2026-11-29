@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using MusicParser.App.Infrastructure;
 using MusicParser.Models;
 using MusicParser.Services;
 using Spectre.Console;
@@ -34,7 +35,7 @@ public class LikesCommand : Command<LikesCommand.Settings>
     {
         try
         {
-            var libraryPath = settings.LibraryPath ?? "libraries-music-samples/Library.musicdb";
+            var libraryPath = settings.LibraryPath ?? LibraryPathResolver.GetDefaultLibraryPath();
 
             if (!File.Exists(libraryPath))
             {
@@ -57,7 +58,7 @@ public class LikesCommand : Command<LikesCommand.Settings>
 
             // Grouper par statut
             var tracksByStatus = library.Tracks
-                .GroupBy(t => t.LikeStatus ?? LikeStatus.Neutral)
+                .GroupBy(t => (LikeStatus)t.LikeStatus)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
             // Afficher les statistiques globales

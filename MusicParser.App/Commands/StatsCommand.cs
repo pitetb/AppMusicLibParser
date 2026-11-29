@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using MusicParser.App.Infrastructure;
 using MusicParser.Services;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -35,7 +36,7 @@ public class StatsCommand : Command<StatsCommand.Settings>
         {
             // Déterminer le chemin du fichier
             var libraryPath = settings.FilePath 
-                ?? "libraries-music-samples/Monterey/BigLibrary.musicdb";
+                ?? LibraryPathResolver.GetDefaultLibraryPath();
 
             // Vérifier que le fichier existe
             if (!File.Exists(libraryPath))
@@ -61,8 +62,8 @@ public class StatsCommand : Command<StatsCommand.Settings>
                 });
 
             // Calculer les statistiques
-            var tracksWithPlayCount = library.Tracks.Count(t => t.PlayCount.HasValue && t.PlayCount > 0);
-            var totalPlays = library.Tracks.Where(t => t.PlayCount.HasValue).Sum(t => t.PlayCount!.Value);
+            var tracksWithPlayCount = library.Tracks.Count(t => t.PlayCount > 0);
+            var totalPlays = library.Tracks.Sum(t => t.PlayCount);
             var averagePlays = tracksWithPlayCount > 0 ? (double)totalPlays / tracksWithPlayCount : 0;
 
             // Afficher les résultats dans un tableau
@@ -91,7 +92,7 @@ public class StatsCommand : Command<StatsCommand.Settings>
 
             // Top pistes les plus écoutées
             var mostPlayedTracks = library.Tracks
-                .Where(t => t.PlayCount.HasValue && t.PlayCount > 0)
+                .Where(t => t.PlayCount > 0)
                 .OrderByDescending(t => t.PlayCount)
                 .Take(settings.TopCount)
                 .ToList();

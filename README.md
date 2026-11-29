@@ -1,11 +1,11 @@
 # MusicParser
 
-[![.NET](https://img.shields.io/badge/.NET-8.0-blue)](https://dotnet.microsoft.com/download/dotnet/8.0)
+[![.NET](https://img.shields.io/badge/.NET-11.0-blue)](https://dotnet.microsoft.com/download/dotnet/11.0)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
-> 🇫🇷 **Version française** : [README.md](README.md)
+> 🇫🇷 **Version française** : [README_FR.md](README_FR.md)
 
-A .NET 8 library and console application to parse Apple Music `Library.musicdb` files.
+A .NET 11 library and console application to parse Apple Music `Library.musicdb` files.
 
 MusicParser extracts complete metadata from tracks, albums, artists and playlists from Apple Music's proprietary binary format, including playback statistics, ratings and file paths.
 
@@ -63,6 +63,10 @@ MusicParser.App/
 │   ├── RatingsCommand.cs      # Ratings distribution (stars)
 │   ├── LikesCommand.cs        # Like/dislike statistics
 │   ├── SearchCommand.cs       # Track search by title
+│   ├── QueryTrackCommand.cs   # Track lookup by ID/text
+│   ├── QueryPlaylistCommand.cs# Playlist listing/details
+│   ├── ExportSqliteCommand.cs # SQLite export
+│   ├── ExportJsonCommand.cs   # JSON export
 │   ├── CompareCommand.cs      # Byte-by-byte file comparison
 │   └── DumpOffsetCommand.cs   # Hexadecimal dump at offset (debug)
 ├── Infrastructure/
@@ -80,7 +84,7 @@ MusicParser.App/
 
 ### Prerequisites
 
-- [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
 - **AES decryption key**: Not provided with the code for legal reasons. It can be found on the internet with some research...
 
 ### Build
@@ -232,6 +236,24 @@ dotnet run --project MusicParser.App -- search /path/to/Library.musicdb "track n
 - Playback statistics
 - Audio file path
 
+#### `query-track` Command
+Search tracks by persistent ID or by free text (title/artist/album):
+
+```bash
+dotnet run --project MusicParser.App -- query-track "A8DC6C5A3576BA6C"
+dotnet run --project MusicParser.App -- query-track "rush"
+dotnet run --project MusicParser.App -- query-track "rush" --json
+```
+
+#### `query-playlist` Command
+List playlists or display a playlist with resolved tracks:
+
+```bash
+dotnet run --project MusicParser.App -- query-playlist
+dotnet run --project MusicParser.App -- query-playlist "Music"
+dotnet run --project MusicParser.App -- query-playlist "Music" --json
+```
+
 #### `compare` Command
 Compare two decrypted MusicDB files byte by byte, useful for analyzing format differences:
 
@@ -257,6 +279,14 @@ dotnet run --project MusicParser.App -- dump-offset /path/to/Library.musicdb 0x2
 - Hexadecimal + ASCII format
 - Highlight the exact byte at the offset
 - Essential for debugging parsing and analyzing binary format
+
+#### Export commands
+
+```bash
+dotnet run --project MusicParser.App -- export-sqlite [libraryPath] [output.db]
+dotnet run --project MusicParser.App -- export-json [libraryPath] [output.json]
+dotnet run --project MusicParser.App -- export-json-compact [libraryPath] [output.json]
+```
 
 ### Using the Library in Your Code
 
@@ -298,11 +328,12 @@ var topTracks = library.Tracks
 
 ## 📄 MusicDB Format
 
-The `Library.musicdb` file format is a proprietary binary format used by Apple Music (formerly iTunes). It consists of:
+The `Library.musicdb` file format is a proprietary binary format used by Apple Music (formerly iTunes). Current libraries use:
 
-1. **Unencrypted header** (hfma) containing metadata
+1. **Unencrypted outer header** (`hfma`) containing metadata
 2. **Encrypted payload** with AES-128 ECB
 3. **Compressed data** with zlib
+4. **Inner wrapper** (`hsma` v0.3 in modern libraries) before functional sections
 
 The format is partially documented:
 - [Main documentation](https://www.home.vollink.com/gary/playlister/musicdb.html)
@@ -333,7 +364,7 @@ The parser supports the following sections:
 - **ltpa**: Playlists (itpa)
   - Name, type (normal/smart/folder)
   - Parent/child hierarchy
-  - Track list
+  - Track list (`boma` subtype `0x00DA` on recent libraries, `0x00CE` on older variants)
 
 ## 🧪 Tests
 
@@ -346,6 +377,7 @@ dotnet test
 The `Library.musicdb` file is typically located at:
 
 - **macOS**: `~/Music/Music/Music Library.musiclibrary/Library.musicdb`
+- **macOS (legacy iTunes path)**: `~/Music/iTunes/Music Library.musiclibrary/Library.musicdb`
 - **Windows**: `%USERPROFILE%\Music\iTunes\iTunes Library.musiclibrary\Library.musicdb`
 
 > **Note**: The exact path may vary depending on your configuration and Apple Music version.
@@ -362,11 +394,12 @@ MusicParser/
 ├── libraries-music-samples/    # Test files
 ├── MusicParser/                # Main library
 ├── MusicParser.App/            # Console application
-├── MusicParser.Tests/          # Unit tests (coming soon)
+├── MusicParser.Tests/          # Unit tests
 ├── .env.example                # Configuration template
 ├── .gitignore
 ├── LICENSE                     # GPLv3 License
-└── README.md
+├── README.md
+└── README_FR.md
 ```
 
 ### Contributing
@@ -418,7 +451,7 @@ GNU General Public License for more details.
 
 ## 🔗 Useful Links
 
-- [.NET 8 Documentation](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-8)
+- [.NET 11 Documentation](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11)
 - [Spectre.Console](https://spectreconsole.net/)
 - [SharpZipLib](https://github.com/icsharpcode/SharpZipLib)
 

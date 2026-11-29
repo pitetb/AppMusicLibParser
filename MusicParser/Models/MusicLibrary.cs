@@ -50,8 +50,8 @@ public class MusicLibrary
             Console.WriteLine(track);
             if (!string.IsNullOrEmpty(track.Album))
                 Console.WriteLine($"  Album: {track.Album}");
-            if (track.Duration.HasValue)
-                Console.WriteLine($"  Durée: {TimeSpan.FromMilliseconds(track.Duration.Value):mm\\:ss}");
+            if (track.Duration > 0)
+                Console.WriteLine($"  Durée: {TimeSpan.FromMilliseconds(track.Duration):mm\\:ss}");
             if (!string.IsNullOrEmpty(track.Genre))
                 Console.WriteLine($"  Genre: {track.Genre}");
             Console.WriteLine();

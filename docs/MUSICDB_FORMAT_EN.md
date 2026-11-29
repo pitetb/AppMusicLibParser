@@ -4,6 +4,37 @@
 
 The `Library.musicdb` file is the binary database format used by Apple Music on macOS to store the complete music library. This format contains all metadata for tracks, albums, artists, and playlists.
 
+## ⚠️ IMPORTANT: Format Evolution - hsma Wrapper (2023+)
+
+**As of macOS 13.0+/Apple Music 1.7+ (2023-2024)**, the decompressed format now begins with an **hsma versioning wrapper** instead of directly with sections. This was introduced to allow format evolution while maintaining backward compatibility.
+
+### Format Timeline
+
+| Era | Format | Notes |
+|-----|--------|-------|
+| Pre-2023 | Direct sections (hfma-based) | Original iTunes/Music format |
+| **2023-2024+** | **hsma v0.3 wrapper** | Current format - all recent macOS versions |
+
+### Current Format (2024-Present)
+
+```
+[Outer Envelope: hfma header - 160 bytes, unencrypted]
+  ↓
+[Payload: encrypted + zlib compressed]
+  ├─ hsma v0.3 wrapper (versioning layer)
+  │   ├─ Inner header data (hfma raw)
+  │   └─ Associated sections buffer
+  └─ Actual sections start here:
+     ├─ plma (playlist master)
+     ├─ lama (album list)
+     ├─ iama (album items)
+     ├─ lAma (artist list)
+     ├─ iAma (artist items)
+     ├─ ltma (track master)
+     ├─ itma (track items)
+     └─ boma (metadata)
+```
+
 ## Main Characteristics
 
 - **Encryption**: AES-128 ECB
@@ -11,24 +42,29 @@ The `Library.musicdb` file is the binary database format used by Apple Music on 
 - **Compression**: zlib (deflate) after decryption
 - **Endianness**: Little-endian
 - **Encrypted Block Size**: 102,400 bytes (100 KiB)
+- **Format Version**: hsma v0.3 (current)
 
 ## General Structure
 
 ```
 [AES-128 ECB Encrypted Data] → [Decryption] → [zlib Compressed Data] → [Decompression] → [Binary Data]
+                                                                              ↓
+                                                                    hsma wrapper + sections
 ```
 
 ### Reading Process
 
 1. **AES-128 ECB Decryption**
-   - Read the first 102,400 bytes of the file
+   - Read the first 102,400 bytes of the file starting from offset (Envelope Length)
    - Decrypt using the key `BHUILuilfghuila3`
+   - Combine with any remaining unencrypted data
    
 2. **zlib Decompression**
    - The decrypted data is compressed with zlib
    - Decompress to obtain raw binary data
 
 3. **Section Parsing**
+   - **NEW (2023+):** Skip hsma wrapper if present (signature: `hsma`)
    - The decompressed data contains a series of sections identified by 4-byte signatures
 
 ## Section Format
@@ -43,7 +79,8 @@ Each section follows this structure:
 
 | Signature | Type | Description |
 |-----------|------|-------------|
-| `hfma` | Header | Library header (version, persistent ID) |
+| `hsma` | Wrapper | **NEW (2023+)** - Format versioning wrapper (see below) |
+| `hfma` | Header | Library header (version, persistent ID) - appears as inner data with hsma |
 | `plma` | Playlist Master | Section containing playlists |
 | `lama` | Album List | List of albums |
 | `iama` | Album Item | Individual album element |
@@ -55,7 +92,45 @@ Each section follows this structure:
 | `lpma` | Playlist Item | Individual playlist element |
 | `boma` | Metadata | Metadata section (strings, numerics, etc.) |
 
+## HSMA Section (Apple Music 2023+)
+
+**NEW:** This section marks the beginning of the decompressed payload and serves as a versioning wrapper.
+
+**Signature:** `hsma` (4 bytes)  
+**Minimum Version:** v0.3 (indicates compatibility mode)
+
+### HSMA Binary Layout
+
+| Offset | Length | Field Name | Meaning | Typical Value |
+|--------|--------|-----------|---------|---------------|
+| 0 | 4 | Section signature | Always "hsma" | "hsma" |
+| 4 | 4 | Section size | Size of hsma payload | 56 bytes |
+| 8 | 4 | Unknown/Reserved | Undocumented field | 0 |
+| 12 | 4 | SubType/Version | Version info | 0x03000000 (v0.3) |
+| 16 | 4 | Associated sections length | Bytes to skip after hsma | 216 bytes |
+| 20+ | N | Inner header data | Raw hfma header + padding | Variable |
+
+### Reading HSMA
+
+1. Detect "hsma" signature at offset 0
+2. Read section size (typically 56)
+3. Skip 4 bytes (unknown field)
+4. Read subtype/version (v0.3 = 0x03)
+5. Read associated sections length
+6. Skip: `8 + sectionSize + associatedLength` bytes total
+7. Resume parsing with normal sections (plma, lama, ltma, etc.)
+
+**Example:**
+```
+hsma at offset 0x000000
+  size=56, associated=216
+  skip to offset 0x000000 + 8 + 56 + 216 = 0x000118
+  next section (plma/lama/ltma) starts at 0x000118
+```
+
 ## Header Section (`hfma`)
+
+**Note:** In current format (2023+), hfma header appears as raw data inside the hsma wrapper, not as a standard section.
 
 **Offset** | **Type** | **Description**
 -----------|----------|----------------
@@ -237,19 +312,24 @@ Known values for identifying system playlists:
 -------------|------------|----------------
 0x00C8 | UTF-16 String | Playlist name
 0x00C9 | Data | Smart playlist criteria (presence = Smart)
-0x00CE | Track Entry | Track entry with ipfa sub-section
+0x00CE | Track Entry | Historical track entry with ipfa sub-section
+0x00DA | Track Entry (compact) | Modern compact track entry used by current libraries
 
-### boma Track Entry Section (sub-type 0x00CE)
+### boma Track Entry Section (sub-types 0x00CE / 0x00DA)
 
 Structure for each track in a playlist:
 
 **Relative Offset** | **Type** | **Description**
 --------------------|----------|----------------
-0 | char[4] | Sub-type 0x00CE
+0 | char[4] | Sub-type (0x00CE or 0x00DA)
 4 | UInt32 | Size
 20 | char[4] | Signature "ipfa"
 24 | UInt32 | ipfa size
 40 | UInt64 | Track Persistent ID
+
+### Empirical note for modern 0x00DA payloads
+
+On modern Apple Music libraries, the parser observes the track ID at **absolute `bomaStart + 36`**, with fallback to `+32` for compatibility. The first bytes often contain zeros before the `IPfa` pattern, so strict signature-at-offset assumptions are unsafe.
 
 ## Album Item Section (`iama`)
 
@@ -373,8 +453,8 @@ Library.musicdb (encrypted)
 Compressed data
   ↓ [zlib Decompression]
 Binary data
-  ├─ hfma (Header)
-  │   └─ Library ID: 98FC3FC19705B3BD
+  ├─ hsma (wrapper, v0.3)
+  │   └─ inner hfma data
   │
   ├─ ltma (Track List)
   │   ├─ itma (Track 1)
@@ -403,7 +483,7 @@ Binary data
           ├─ TrackCount: 29
           └─ boma sections
               ├─ 0x00C8 "Groovy" (name)
-              └─ 0x00CE (Track Entry) × 29
+              └─ 0x00DA/0x00CE (Track Entry) × 29
                   └─ ipfa → Track IDs
 ```
 

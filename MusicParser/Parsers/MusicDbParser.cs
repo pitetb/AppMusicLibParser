@@ -129,6 +129,9 @@ public class MusicDbParser
     {
         _logger.LogDebug("=== Parsing des sections ===");
         
+        // Auto-detect and handle hsma wrapper (Apple Music 2023+)
+        HandleHsmaWrapperIfPresent(reader);
+        
         int sectionCount = 0;
         
         try
@@ -158,6 +161,12 @@ public class MusicDbParser
                 
                 switch (signature)
                 {
+                    case "hfma": // Inner header (can appear after hsma wrapper)
+                        _logger.LogDebug("Found inner hfma header");
+                        // Skip the hfma section - we already have header info from outer envelope
+                        reader.BaseStream.Position = startPos + sectionSize;
+                        break;
+                    
                     case "lama": // Album master - reset context
                         _currentAlbum = null;
                         reader.BaseStream.Position = startPos + sectionSize;
@@ -254,11 +263,15 @@ public class MusicDbParser
         
         if (!_albums.ContainsKey(albumId))
             _albums[albumId] = new Album { AlbumId = albumId };
+
+        _currentAlbum = _albums[albumId];
+        if (albumId != 0)
+        {
+            _currentAlbum.PersistentId = albumId.ToString("X16");
+        }
         
-        // Ne pas naviguer à la fin - laisser les boma être parsés
-        reader.BaseStream.Position = sectionStart + 24; // Après l'ID
-        // Navigate to end of section
-        reader.BaseStream.Position = sectionStart + sectionLength;
+        // Retourner après l'ID pour laisser les boma être lus par le switch principal
+        reader.BaseStream.Position = sectionStart + 24;
     }
     
     private void ParseArtistItem(BinaryReader reader, uint sectionLength)
@@ -273,6 +286,10 @@ public class MusicDbParser
             _artists[artistId] = new Artist { ArtistId = artistId };
         
         _currentArtist = _artists[artistId];
+        if (artistId != 0)
+        {
+            _currentArtist.PersistentId = artistId.ToString("X16");
+        }
         
         // Retourner après l'ID pour laisser les boma être lus par le switch principal
         reader.BaseStream.Position = sectionStart + 24;
@@ -323,6 +340,9 @@ public class MusicDbParser
         // Si playlistId=0, c'est une playlist sans ID persistant
         // On garde le vrai ID pour les références ParentId
         ulong actualPlaylistId = playlistId;
+        var persistentId = actualPlaylistId != 0
+            ? actualPlaylistId.ToString("X16")
+            : $"UNKNOWN_{sectionStart:X}";
         
         // Créer une clé unique pour le dictionnaire
         var playlistKey = $"{playlistId}_{sectionStart}";
@@ -348,8 +368,9 @@ public class MusicDbParser
             _playlists[playlistKey] = new Playlist 
             { 
                 PlaylistId = actualPlaylistId,
+                PersistentId = persistentId,
                 TrackCount = trackCount,
-                ParentId = parentId,
+                ParentPersistentId = parentId != 0 ? parentId.ToString("X16") : null,
                 DistinguishedKind = distinguishedKind,
                 Type = playlistType,
                 IsMaster = (actualPlaylistId == 5)
@@ -363,14 +384,14 @@ public class MusicDbParser
         {
             reader.BaseStream.Position = sectionStart + 22;
             var createdDate = reader.ReadUInt32();
-            _currentPlaylist.CreatedAt = ConvertAppleDate(createdDate);
+            _currentPlaylist.CreatedUtc = ConvertAppleDate(createdDate);
         }
         
         if (sectionLength >= 142)
         {
             reader.BaseStream.Position = sectionStart + 138;
             var modifiedDate = reader.ReadUInt32();
-            _currentPlaylist.ModifiedAt = ConvertAppleDate(modifiedDate);
+            _currentPlaylist.ModifiedUtc = ConvertAppleDate(modifiedDate);
         }
         
         // Retourner pour laisser les boma être parsés
@@ -392,6 +413,10 @@ public class MusicDbParser
             _tracks[trackId] = new MusicTrack { TrackId = trackId };
         
         _currentTrack = _tracks[trackId];
+        if (trackId != 0)
+        {
+            _currentTrack.PersistentId = trackId.ToString("X16");
+        }
         
         // Lire offset 65 pour le rating
         if (sectionLength >= 66)
@@ -408,7 +433,7 @@ public class MusicDbParser
             reader.BaseStream.Position = sectionStart + 62;
             var likeStatusByte = reader.ReadByte();
             if (likeStatusByte >= 0 && likeStatusByte <= 3)
-                _currentTrack.LikeStatus = (Models.LikeStatus)likeStatusByte;
+                _currentTrack.LikeStatus = likeStatusByte;
         }
         
         // Lire Track Number et Year si la section est assez grande
@@ -440,12 +465,12 @@ public class MusicDbParser
             reader.BaseStream.Position = sectionStart + 172;
             var albumRef = reader.ReadUInt64();
             if (albumRef != 0)
-                _currentTrack.AlbumRef = albumRef;
+                _currentTrack.AlbumPersistentId = albumRef.ToString("X16");
             
             // Offset 180: iAma Reference ID (Artist)
             var artistRef = reader.ReadUInt64();
             if (artistRef != 0)
-                _currentTrack.ArtistRef = artistRef;
+                _currentTrack.ArtistPersistentId = artistRef.ToString("X16");
         }
     }
 
@@ -487,6 +512,7 @@ public class MusicDbParser
                     break;
                 
                 case 0x00CE: // Playlist track (ipfa)
+                case 0x00DA: // Playlist track compact (IPfa)
                     ParseBomaPlaylistTrack(reader, sectionLength);
                     break;
                 
@@ -543,8 +569,8 @@ public class MusicDbParser
             var playCount = reader.ReadUInt32();
             
             // Store in track
-            _currentTrack.PlayCount = (int)playCount;
-            _currentTrack.LastPlayed = ConvertAppleDate(playDate);
+            _currentTrack.PlayCount = (uint)playCount;
+            _currentTrack.LastPlayedUtc = ConvertAppleDate(playDate);
         }
         catch { }
     }
@@ -575,7 +601,7 @@ public class MusicDbParser
                     url = "/" + url.Substring(8);
                 }
                 
-                _currentTrack.FileUrl = url;
+                _currentTrack.FilePath = url;
             }
         }
         catch { }
@@ -665,19 +691,19 @@ public class MusicDbParser
             // On a déjà lu 16 bytes (sig+marker+size+subtype)
             reader.ReadBytes(92); // skip to offset 108
             
-            _currentTrack.BitRate = (int)reader.ReadUInt32();
+            _currentTrack.Bitrate = (int)reader.ReadUInt32();
             
             var dateAdded = reader.ReadUInt32();
-            _currentTrack.DateAdded = ConvertAppleDate(dateAdded);
+            _currentTrack.DateAddedUtc = ConvertAppleDate(dateAdded);
             
             reader.ReadBytes(32); // skip to offset 148
             
             var dateModified = reader.ReadUInt32();
-            _currentTrack.DateModified = ConvertAppleDate(dateModified);
+            _currentTrack.DateModifiedUtc = ConvertAppleDate(dateModified);
             
             reader.ReadBytes(24); // skip to offset 176
             
-            _currentTrack.Duration = (int)reader.ReadUInt32();
+            _currentTrack.Duration = (uint)reader.ReadUInt32();
             
             if (sectionLength >= 320)
             {
@@ -770,16 +796,20 @@ public class MusicDbParser
         try
         {
             var bomaStart = reader.BaseStream.Position - 16;
-            
-            // Chercher la signature 'ipfa' à l'offset 20
-            reader.BaseStream.Position = bomaStart + 20;
-            var ipfaSig = Encoding.ASCII.GetString(reader.ReadBytes(4));
-            
-            if (ipfaSig != "ipfa") return;
-            
-            // Offset 40 depuis le début du boma: Track ID
-            reader.BaseStream.Position = bomaStart + 40;
+
+            // Empiriquement:
+            // - variantes 0x00DA modernes: payload commence par 4 bytes nuls puis "IPfa"
+            //   et l'ID piste est à payload+20 (offset absolu +36)
+            // - variantes 0x00CE historiques: offset observé compatible +36
+            // Fallback conservateur à +32 si +36 vaut 0.
+            if (sectionLength < 40) return;
+            reader.BaseStream.Position = bomaStart + 36;
             var trackId = reader.ReadUInt64();
+            if (trackId == 0 && sectionLength >= 40)
+            {
+                reader.BaseStream.Position = bomaStart + 32;
+                trackId = reader.ReadUInt64();
+            }
             
             if (trackId != 0)
             {
@@ -801,6 +831,53 @@ public class MusicDbParser
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Auto-detects and handles the hsma wrapper (Apple Music 2023+)
+    /// 
+    /// Format evolution:
+    /// - Pre-2023: Direct sections starting with hfma
+    /// - 2023+: hsma wrapper (SubType 3) containing the inner hfma header as raw data
+    /// 
+    /// hsma structure (confirmed by empirical analysis):
+    /// Offset  0-3: "hsma" (4 bytes)
+    /// Offset  4-7: Section size (4 bytes, little-endian) - typically 56 bytes
+    /// Offset  8-11: Unknown/Reserved (4 bytes) - typically 0
+    /// Offset 12-15: SubType/Version (4 bytes) - v0.3 = 0x03000000
+    /// Offset 16-19: Associated sections length (4 bytes) - typically 216 (0xD8)
+    /// Offset 20+: Inner hfma header (raw binary data)
+    /// 
+    /// The "associated sections length" indicates how much data follows the hsma section
+    /// before the actual track/album/playlist sections start.
+    /// </summary>
+    private void HandleHsmaWrapperIfPresent(BinaryReader reader)
+    {
+        // Skip initial hsma/hfma wrappers that come BEFORE the first real data section
+        // These are only at the beginning of the decompressed stream
+        long lastWrapperEnd = 0;
+        while (reader.BaseStream.Position < reader.BaseStream.Length - 8)
+        {
+            var testPos = reader.BaseStream.Position;
+            var testSig = reader.ReadBytes(4);
+            var testSigStr = Encoding.ASCII.GetString(testSig);
+            uint testSize = reader.ReadUInt32();
+            
+            if ((testSigStr == "hsma" || testSigStr == "hfma") && testPos == lastWrapperEnd)
+            {
+                // This is a continuation wrapper, skip it
+                _logger.LogDebug("Skipping wrapper {Signature} at position {Pos}, size={Size}", 
+                    testSigStr, testPos, testSize);
+                lastWrapperEnd = testPos + testSize;
+                reader.BaseStream.Position = lastWrapperEnd;
+            }
+            else
+            {
+                // Not a continuation wrapper, reset to start of this section
+                reader.BaseStream.Position = testPos;
+                break;
+            }
         }
     }
 }

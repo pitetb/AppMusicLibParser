@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using MusicParser.App.Infrastructure;
 using MusicParser.Services;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -35,7 +36,7 @@ public class RatingsCommand : Command<RatingsCommand.Settings>
         {
             // Déterminer le chemin du fichier
             var libraryPath = settings.FilePath 
-                ?? "libraries-music-samples/Monterey/BigLibrary.musicdb";
+                ?? LibraryPathResolver.GetDefaultLibraryPath();
 
             // Vérifier que le fichier existe
             if (!File.Exists(libraryPath))
@@ -61,8 +62,8 @@ public class RatingsCommand : Command<RatingsCommand.Settings>
 
             // Grouper les pistes par rating
             var tracksByRating = library.Tracks
-                .Where(t => t.Rating.HasValue && t.Rating.Value > 0)
-                .GroupBy(t => t.Rating!.Value)
+                .Where(t => t.Rating > 0)
+                .GroupBy(t => t.Rating)
                 .OrderByDescending(g => g.Key)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -87,7 +88,8 @@ public class RatingsCommand : Command<RatingsCommand.Settings>
 
             for (int stars = 5; stars >= 1; stars--)
             {
-                var count = tracksByRating.ContainsKey(stars * 20) ? tracksByRating[stars * 20].Count : 0;
+                byte ratingValue = (byte)(stars * 20);
+                var count = tracksByRating.ContainsKey(ratingValue) ? tracksByRating[ratingValue].Count : 0;
                 var percentage = totalTracksWithRating > 0 ? (count * 100.0 / totalTracksWithRating) : 0;
                 var barLength = maxCount > 0 ? (int)Math.Round(count * 40.0 / maxCount) : 0;
                 var bar = new string('█', barLength);
@@ -122,7 +124,7 @@ public class RatingsCommand : Command<RatingsCommand.Settings>
             // Afficher les exemples pour chaque niveau
             foreach (var stars in new[] { 5, 4, 3, 2, 1 })
             {
-                var ratingValue = stars * 20;
+                byte ratingValue = (byte)(stars * 20);
                 if (!tracksByRating.ContainsKey(ratingValue) || !tracksByRating[ratingValue].Any())
                     continue;
 
