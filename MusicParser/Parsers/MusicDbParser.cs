@@ -378,6 +378,7 @@ public class MusicDbParser
         }
         
         _currentPlaylist = _playlists[playlistKey];
+        UpdatePlaylistFlags(_currentPlaylist);
         
         // Lire les dates si disponibles
         if (sectionLength >= 26)
@@ -520,7 +521,11 @@ public class MusicDbParser
                     if (_currentPlaylist != null)
                     {
                         _currentPlaylist.HasSmartCriteria = true;
-                        _currentPlaylist.Type = PlaylistType.Smart;
+                        if (_currentPlaylist.Type == PlaylistType.Manual)
+                        {
+                            _currentPlaylist.Type = PlaylistType.Smart;
+                        }
+                        UpdatePlaylistFlags(_currentPlaylist);
                     }
                     break;
                 
@@ -814,9 +819,16 @@ public class MusicDbParser
             if (trackId != 0)
             {
                 _currentPlaylist.TrackIds.Add(trackId);
+                _currentPlaylist.TrackPersistentIds.Add(trackId.ToString("X16"));
             }
         }
         catch { }
+    }
+
+    private static void UpdatePlaylistFlags(Playlist playlist)
+    {
+        playlist.IsFolder = playlist.Type == PlaylistType.Folder;
+        playlist.IsSystemPlaylist = playlist.Type == PlaylistType.System || playlist.DistinguishedKind != 0;
     }
 
     private DateTime? ConvertAppleDate(uint timestamp)

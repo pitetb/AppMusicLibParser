@@ -69,6 +69,54 @@ public class ParserRegressionTests
     }
 
     [Fact]
+    public void ParseLibrary_Playlists_ShouldExposeConsistentDerivedFlags()
+    {
+        if (!TryConfigureAesKeyFromDotEnv())
+        {
+            return;
+        }
+
+        var service = new MusicLibraryService(NullLogger<MusicLibraryService>.Instance);
+        var library = service.ParseLibrary(LibraryPathResolver.GetDefaultLibraryPath());
+
+        Assert.All(
+            library.Playlists.Where(p => p.Type == MusicParser.Models.PlaylistType.Folder),
+            p => Assert.True(p.IsFolder));
+
+        Assert.All(
+            library.Playlists.Where(p => p.Type == MusicParser.Models.PlaylistType.System || p.DistinguishedKind != 0),
+            p => Assert.True(p.IsSystemPlaylist));
+
+        Assert.All(
+            library.Playlists.Where(p => p.HasSmartCriteria),
+            p => Assert.True(p.Type == MusicParser.Models.PlaylistType.Smart || p.Type == MusicParser.Models.PlaylistType.System));
+    }
+
+    [Fact]
+    public void ParseLibrary_PlaylistTrackPersistentIds_ShouldMatchTrackIds()
+    {
+        if (!TryConfigureAesKeyFromDotEnv())
+        {
+            return;
+        }
+
+        var service = new MusicLibraryService(NullLogger<MusicLibraryService>.Instance);
+        var library = service.ParseLibrary(LibraryPathResolver.GetDefaultLibraryPath());
+
+        var playlistsWithTracks = library.Playlists.Where(p => p.TrackIds.Count > 0).ToList();
+        Assert.NotEmpty(playlistsWithTracks);
+
+        foreach (var playlist in playlistsWithTracks)
+        {
+            Assert.Equal(playlist.TrackIds.Count, playlist.TrackPersistentIds.Count);
+            for (var i = 0; i < playlist.TrackIds.Count; i++)
+            {
+                Assert.Equal(playlist.TrackIds[i].ToString("X16"), playlist.TrackPersistentIds[i]);
+            }
+        }
+    }
+
+    [Fact]
     public void SqliteExport_ShouldPersistPlaylistTracks_WithTrackReferences()
     {
         if (!TryConfigureAesKeyFromDotEnv())

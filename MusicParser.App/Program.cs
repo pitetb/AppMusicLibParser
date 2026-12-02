@@ -99,6 +99,26 @@ try
             .WithExample(new[] { "query-playlist", "Rush: Studio" })
             .WithExample(new[] { "query-playlist", "--file", "libraries-music-samples/Monterey/SmallerLibrary.musicdb", "--json" });
 
+        config.AddCommand<ArtworkExportCommand>("artwork-export")
+            .WithDescription("Exporte les jaquettes depuis les fichiers audio")
+            .WithExample(new[] { "artwork-export", "--query", "rush", "--output-dir", "artworks-rush" })
+            .WithExample(new[] { "artwork-export", "--artist", "Coldplay", "--max", "50" });
+
+        config.AddCommand<ArtworkSetCommand>("artwork-set")
+            .WithDescription("Ajoute/remplace les jaquettes dans les fichiers audio")
+            .WithExample(new[] { "artwork-set", "cover.jpg", "--query", "rush", "--dry-run" })
+            .WithExample(new[] { "artwork-set", "cover.jpg", "--artist", "Coldplay" });
+
+        config.AddCommand<ArtworkRemoveCommand>("artwork-remove")
+            .WithDescription("Supprime les jaquettes des fichiers audio")
+            .WithExample(new[] { "artwork-remove", "--album", "Test Album", "--dry-run" })
+            .WithExample(new[] { "artwork-remove", "--all", "--dry-run" });
+
+        config.AddCommand<ArtworkMaterializeCommand>("artwork-materialize")
+            .WithDescription("Extrait les jaquettes des .mp3 et crée un fichier d'illustration par dossier d'album")
+            .WithExample(new[] { "artwork-materialize", "--artist", "Coldplay", "--dry-run" })
+            .WithExample(new[] { "artwork-materialize", "--album", "Moving Pictures", "--name", "Folder", "--overwrite" });
+
         // Commandes export
         config.AddCommand<ExportSqliteCommand>("export-sqlite")
             .WithDescription("Exporte la bibliothèque vers SQLite")
