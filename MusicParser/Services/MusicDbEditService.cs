@@ -40,7 +40,7 @@ public class MusicDbEditService : IMusicDbEditService
         var normalizedTo = NormalizePrefix(toPrefix);
 
         var container = MusicDbDecryptor.ReadContainerAndPayload(libraryPath);
-        var result = MusicDbPayloadPathRewriter.RewriteFileUrlEntries(
+        var (rewrittenPayload, result) = MusicDbPayloadPathRewriter.RewriteFileUrlEntries(
             container.PayloadBytes,
             oldPath => TryRewritePathPrefix(oldPath, normalizedFrom, normalizedTo));
         _logger.LogInformation(
@@ -56,7 +56,7 @@ public class MusicDbEditService : IMusicDbEditService
             return result;
         }
 
-        var compressedPayload = Compress(container.PayloadBytes);
+        var compressedPayload = Compress(rewrittenPayload);
         var rebuiltFile = MusicDbDecryptor.BuildEncryptedFile(
             container.HeaderBytes,
             compressedPayload,

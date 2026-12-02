@@ -12,7 +12,7 @@ public class MusicDbPayloadPathRewriterTests
         var oldPath = "/Users/ben/Music/Music/Music/Artist/Album/Track.mp3";
         var payload = BuildSingleBomaFileUrlPayload(BuildFileUrl(oldPath));
 
-        var result = MusicDbPayloadPathRewriter.RewriteFileUrlEntries(
+        var (rewrittenPayload, result) = MusicDbPayloadPathRewriter.RewriteFileUrlEntries(
             payload,
             path => path.Replace("/Music/Music/Music/", "/Music/Music/", StringComparison.Ordinal));
 
@@ -22,23 +22,30 @@ public class MusicDbPayloadPathRewriterTests
         Assert.Equal(0, result.SkippedBecauseTargetTooLong);
         Assert.Single(result.Changes);
         Assert.Equal("/Users/ben/Music/Music/Artist/Album/Track.mp3", result.Changes[0].NewPath);
+        Assert.True(rewrittenPayload.Length < payload.Length);
     }
 
     [Fact]
-    public void RewriteFileUrlEntries_ShouldSkipWhenReplacementIsLonger()
+    public void RewriteFileUrlEntries_ShouldRewriteWhenReplacementIsLonger()
     {
         var oldPath = "/Users/ben/Music/Artist/Track.mp3";
         var payload = BuildSingleBomaFileUrlPayload(BuildFileUrl(oldPath));
+        var newPath = "/Users/ben/Music/this/path/is/definitely/longer/than/the/original/track/location/Track.mp3";
 
-        var result = MusicDbPayloadPathRewriter.RewriteFileUrlEntries(
+        var (rewrittenPayload, result) = MusicDbPayloadPathRewriter.RewriteFileUrlEntries(
             payload,
-            _ => "/Users/ben/Music/this/path/is/definitely/longer/than/the/original/track/location/Track.mp3");
+            _ => newPath);
 
         Assert.Equal(1, result.ExaminedUrlEntries);
         Assert.Equal(1, result.MatchedPrefixEntries);
-        Assert.Equal(0, result.RewrittenEntries);
-        Assert.Equal(1, result.SkippedBecauseTargetTooLong);
-        Assert.Empty(result.Changes);
+        Assert.Equal(1, result.RewrittenEntries);
+        Assert.Equal(0, result.SkippedBecauseTargetTooLong);
+        Assert.Single(result.Changes);
+        Assert.Equal(newPath, result.Changes[0].NewPath);
+        Assert.True(rewrittenPayload.Length > payload.Length);
+
+        var rewrittenSectionSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(rewrittenPayload.AsSpan(8, 4));
+        Assert.Equal(rewrittenPayload.Length, rewrittenSectionSize);
     }
 
     private static byte[] BuildSingleBomaFileUrlPayload(string storedUrl)

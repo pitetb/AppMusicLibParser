@@ -7,40 +7,59 @@ public static class MusicDbPayloadPathRewriter
 {
     private const uint BomaSubtypeFileUrl = 0x000B;
 
-    public static MusicDbPathRewriteResult RewriteFileUrlEntries(
-        byte[] payloadBytes,
+    public static (byte[] RewrittenPayload, MusicDbPathRewriteResult Result) RewriteFileUrlEntries(
+        byte[] originalPayloadBytes,
         Func<string, string?> pathRewrite)
     {
         var result = new MusicDbPathRewriteResult();
-        if (payloadBytes.Length < 8)
+        if (originalPayloadBytes.Length < 8)
         {
-            return result;
+            return (originalPayloadBytes.ToArray(), result);
         }
 
-        var offset = ResolvePayloadStartOffset(payloadBytes);
-        while (offset <= payloadBytes.Length - 8)
+        using var output = new MemoryStream(originalPayloadBytes.Length + 1024);
+        var offset = ResolvePayloadStartOffset(originalPayloadBytes);
+
+        if (offset > 0)
         {
-            var signature = Encoding.ASCII.GetString(payloadBytes, offset, 4);
+            output.Write(originalPayloadBytes, 0, offset);
+        }
+
+        while (offset <= originalPayloadBytes.Length - 8)
+        {
+            var signature = Encoding.ASCII.GetString(originalPayloadBytes, offset, 4);
             if (IsAllZero(signature))
             {
+                output.Write(originalPayloadBytes, offset, originalPayloadBytes.Length - offset);
                 break;
             }
 
-            var sectionSize = ReadSectionSize(payloadBytes, offset, signature);
-            if (sectionSize < 8 || offset + sectionSize > payloadBytes.Length)
+            var sectionSize = ReadSectionSize(originalPayloadBytes, offset, signature);
+            if (sectionSize < 8 || offset + sectionSize > originalPayloadBytes.Length)
             {
+                output.Write(originalPayloadBytes, offset, originalPayloadBytes.Length - offset);
                 break;
             }
 
             if (signature == "boma")
             {
-                TryRewriteBomaFileUrl(payloadBytes, offset, sectionSize, pathRewrite, result);
+                var rewrittenSection = RewriteBomaFileUrlSection(originalPayloadBytes, offset, sectionSize, pathRewrite, result);
+                output.Write(rewrittenSection, 0, rewrittenSection.Length);
+            }
+            else
+            {
+                output.Write(originalPayloadBytes, offset, sectionSize);
             }
 
             offset += sectionSize;
         }
 
-        return result;
+        if (offset < originalPayloadBytes.Length)
+        {
+            output.Write(originalPayloadBytes, offset, originalPayloadBytes.Length - offset);
+        }
+
+        return (output.ToArray(), result);
     }
 
     private static int ResolvePayloadStartOffset(byte[] payloadBytes)
@@ -70,7 +89,7 @@ public static class MusicDbPayloadPathRewriter
         return (int)BinaryPrimitives.ReadUInt32LittleEndian(payloadBytes.AsSpan(offset + 4, 4));
     }
 
-    private static void TryRewriteBomaFileUrl(
+    private static byte[] RewriteBomaFileUrlSection(
         byte[] payloadBytes,
         int sectionOffset,
         int sectionSize,
@@ -79,26 +98,26 @@ public static class MusicDbPayloadPathRewriter
     {
         if (sectionSize < 36)
         {
-            return;
+            return payloadBytes.AsSpan(sectionOffset, sectionSize).ToArray();
         }
 
         var subType = BinaryPrimitives.ReadUInt32LittleEndian(payloadBytes.AsSpan(sectionOffset + 12, 4));
         if (subType != BomaSubtypeFileUrl)
         {
-            return;
+            return payloadBytes.AsSpan(sectionOffset, sectionSize).ToArray();
         }
 
         var dataOffset = sectionOffset + 16;
         var dataLength = sectionSize - 16;
         if (dataLength < 20)
         {
-            return;
+            return payloadBytes.AsSpan(sectionOffset, sectionSize).ToArray();
         }
 
         var urlLength = (int)BinaryPrimitives.ReadUInt32LittleEndian(payloadBytes.AsSpan(dataOffset + 8, 4));
         if (urlLength <= 0 || urlLength > dataLength - 20)
         {
-            return;
+            return payloadBytes.AsSpan(sectionOffset, sectionSize).ToArray();
         }
 
         var urlBytesOffset = dataOffset + 20;
@@ -107,32 +126,34 @@ public static class MusicDbPayloadPathRewriter
         var decodedPath = DecodeFileUrl(storedUrl);
         if (decodedPath is null)
         {
-            return;
+            return payloadBytes.AsSpan(sectionOffset, sectionSize).ToArray();
         }
 
         result.ExaminedUrlEntries++;
         var rewrittenPath = pathRewrite(decodedPath);
         if (string.IsNullOrWhiteSpace(rewrittenPath) || string.Equals(decodedPath, rewrittenPath, StringComparison.Ordinal))
         {
-            return;
+            return payloadBytes.AsSpan(sectionOffset, sectionSize).ToArray();
         }
 
         result.MatchedPrefixEntries++;
         var rewrittenUrl = BuildFileUrl(rewrittenPath);
         var rewrittenUrlBytes = Encoding.UTF8.GetBytes(rewrittenUrl);
-        if (rewrittenUrlBytes.Length > urlLength)
-        {
-            result.SkippedBecauseTargetTooLong++;
-            return;
-        }
 
-        rewrittenUrlBytes.CopyTo(payloadBytes.AsSpan(urlBytesOffset, rewrittenUrlBytes.Length));
-        if (rewrittenUrlBytes.Length < urlLength)
-        {
-            payloadBytes.AsSpan(urlBytesOffset + rewrittenUrlBytes.Length, urlLength - rewrittenUrlBytes.Length).Clear();
-        }
+        var oldHeaderAndData = payloadBytes.AsSpan(sectionOffset + 16, 20).ToArray();
+        var oldTailOffset = urlBytesOffset + urlLength;
+        var oldTailLength = sectionOffset + sectionSize - oldTailOffset;
+        var oldTail = payloadBytes.AsSpan(oldTailOffset, oldTailLength).ToArray();
 
-        BinaryPrimitives.WriteUInt32LittleEndian(payloadBytes.AsSpan(dataOffset + 8, 4), (uint)rewrittenUrlBytes.Length);
+        var newSectionSize = sectionSize - urlLength + rewrittenUrlBytes.Length;
+        var rewrittenSection = new byte[newSectionSize];
+        payloadBytes.AsSpan(sectionOffset, 16).CopyTo(rewrittenSection);
+        oldHeaderAndData.CopyTo(rewrittenSection, 16);
+        rewrittenUrlBytes.CopyTo(rewrittenSection, 36);
+        oldTail.CopyTo(rewrittenSection, 36 + rewrittenUrlBytes.Length);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(rewrittenSection.AsSpan(8, 4), (uint)newSectionSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(rewrittenSection.AsSpan(24, 4), (uint)rewrittenUrlBytes.Length);
 
         result.RewrittenEntries++;
         result.Changes.Add(new MusicDbPathRewriteChange
@@ -140,6 +161,8 @@ public static class MusicDbPayloadPathRewriter
             OldPath = decodedPath,
             NewPath = rewrittenPath
         });
+
+        return rewrittenSection;
     }
 
     private static string? DecodeFileUrl(string value)
