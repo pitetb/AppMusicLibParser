@@ -119,6 +119,24 @@ try
             .WithExample(new[] { "artwork-materialize", "--artist", "Coldplay", "--dry-run" })
             .WithExample(new[] { "artwork-materialize", "--album", "Moving Pictures", "--name", "Folder", "--overwrite" });
 
+        config.AddCommand<LibraryRewritePathsCommand>("library-rewrite-paths")
+            .WithDescription("Réécrit les chemins de fichiers dans Library.musicdb par remplacement de préfixe")
+            .WithExample(new[]
+            {
+                "library-rewrite-paths",
+                "--file", "/Users/ben/Music/iTunes/Music Library.musiclibrary/Library.musicdb",
+                "--from", "/Users/ben/Music/Music/Music/",
+                "--to", "/Users/ben/Music/Music/"
+            })
+            .WithExample(new[]
+            {
+                "library-rewrite-paths",
+                "--file", "/Users/ben/Music/iTunes/Music Library.musiclibrary/Library.musicdb",
+                "--from", "/Users/ben/Music/Music/Music/",
+                "--to", "/Users/ben/Music/Music/",
+                "--apply"
+            });
+
         // Commandes export
         config.AddCommand<ExportSqliteCommand>("export-sqlite")
             .WithDescription("Exporte la bibliothèque vers SQLite")

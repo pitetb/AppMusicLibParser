@@ -14,6 +14,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddMusicParser(this IServiceCollection services)
     {
         services.AddScoped<IMusicLibraryService, MusicLibraryService>();
+        services.AddScoped<IMusicDbEditService, MusicDbEditService>();
         return services;
     }
 }
